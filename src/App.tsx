@@ -1,13 +1,22 @@
+import type { ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { RequireSignIn, signOut, useUser } from "@/lib/auth";
-import { LayoutDashboard, LogOut, Settings as SettingsIcon, Send } from "@/lib/icons";
-import { CalendarCheck, CalendarDays, ClipboardCheck, History as HistoryIcon } from "lucide-react";
+import { LayoutDashboard, Send } from "@/lib/icons";
+import { CalendarCheck, CalendarDays, ClipboardCheck, History as HistoryIcon, LogOut, UserRound } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Outlet, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Outlet, Routes, Route } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import NotFound from "./pages/NotFound";
 import SignIn from "./pages/SignIn";
@@ -23,30 +32,56 @@ const navItems = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Leave requests", href: "/requests", icon: Send },
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
-  { label: "History", href: "/history", icon: HistoryIcon },
-  { label: "Settings", href: "/settings", icon: SettingsIcon },
 ];
 
 const managerNavItem = { label: "Approvals", href: "/approvals", icon: ClipboardCheck };
 
+const ManagerOnly = ({ children }: { children: ReactNode }) => {
+  const user = useUser();
+  return user?.role === "manager" ? <>{children}</> : <Navigate to="/" replace />;
+};
+
+const ProfileMenu = () => {
+  const user = useUser();
+  if (!user) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon" className="rounded-full" aria-label="Profile menu">
+          <UserRound className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="space-y-0.5">
+          <p className="truncate font-medium">{user.name}</p>
+          <p className="text-xs font-normal text-muted-foreground">{user.role === "manager" ? "Manager" : "Employee"}</p>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/history">
+            <HistoryIcon className="size-4" />
+            History
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut className="size-4" />
+          Logout
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 const AppFrame = () => {
   const user = useUser();
-  const nav = user?.role === "manager" ? [...navItems.slice(0, 3), managerNavItem, ...navItems.slice(3)] : navItems;
+  const nav = user?.role === "manager" ? [...navItems, managerNavItem] : navItems;
   return (
     <AppShell
       layout="topbar"
       appName="LeaveSync"
       logo={<CalendarCheck className="size-5 text-primary" />}
       nav={nav}
-      topBar={
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-muted-foreground sm:inline">{user?.name}</span>
-          <Button variant="outline" size="sm" onClick={() => void signOut()}>
-            <LogOut className="size-4" />
-            Sign out
-          </Button>
-        </div>
-      }
+      topBar={<ProfileMenu />}
     >
       <Outlet />
     </AppShell>
@@ -70,10 +105,24 @@ const App = () => (
           >
             <Route path="/" element={<Dashboard />} />
             <Route path="/requests" element={<Requests />} />
-            <Route path="/approvals" element={<Approvals />} />
+            <Route
+              path="/approvals"
+              element={
+                <ManagerOnly>
+                  <Approvals />
+                </ManagerOnly>
+              }
+            />
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/history" element={<History />} />
-            <Route path="/settings" element={<Settings />} />
+            <Route
+              path="/settings"
+              element={
+                <ManagerOnly>
+                  <Settings />
+                </ManagerOnly>
+              }
+            />
           </Route>
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />

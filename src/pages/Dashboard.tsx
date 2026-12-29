@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Baby, Briefcase, CalendarDays, CircleOff, HeartHandshake, Plane, Thermometer, Umbrella, type LucideIcon } from "lucide-react";
 import { Cell, Pie, PieChart } from "recharts";
@@ -10,6 +11,7 @@ import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { LoadingState } from "@/components/states/LoadingState";
 import { Card, CardContent } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useUser } from "@/lib/auth";
 import type { BalancesResponse, LeaveBalance, LeaveCode } from "@/lib/types";
 
@@ -49,6 +51,7 @@ const Dashboard = () => {
   });
 
   const notConnected = error instanceof BalancesError && error.code === "not_connected";
+  const policy = useQuery({ queryKey: ["settings"], queryFn: loadPolicy, retry: false });
   return (
     <PageContainer>
       <PageHeader title={user ? `Hello, ${user.name.split(" ")[0]}` : "Your leave"} description={data ? `Balances for ${data.year}` : undefined} />
@@ -84,9 +87,77 @@ const Dashboard = () => {
           </Section>
         </FadeIn>
       ) : null}
+      {user && policy.data ? (
+        <FadeIn>
+          <Section title="Company leave policy">
+            <LeavePolicy policy={policy.data.policy} gender={user.gender} />
+          </Section>
+        </FadeIn>
+      ) : null}
     </PageContainer>
   );
 };
+
+type Policy = {
+  casualMonthly: number;
+  plannedMonthly: number;
+  compassionateDays: number;
+  paternityDays: number;
+  maternityDays: number;
+  compOffExpiryDays: number;
+};
+
+async function loadPolicy(): Promise<{ policy: Policy }> {
+  const response = await fetch("/api/settings");
+  const body = (await response.json().catch(() => ({}))) as { policy?: Policy; error?: string };
+  if (!response.ok || !body.policy) throw new Error(body.error ?? "Could not load the leave policy.");
+  return { policy: body.policy };
+}
+
+function LeavePolicy({ policy, gender }: { policy: Policy; gender: string }) {
+  const [open, setOpen] = useState(false);
+  const rows = [
+    { label: "Casual Leave", value: `${policy.casualMonthly} day a month` },
+    { label: "Planned Leave", value: `${policy.plannedMonthly} days a month` },
+    { label: "Compassionate Leave", value: `${policy.compassionateDays} days per occasion` },
+    { label: "Compensatory Off", value: `Expires after ${policy.compOffExpiryDays} days` },
+  ];
+  const details = [
+    "Sick Leave is covered by Casual, Planned or Unpaid Leave.",
+    "Unpaid Leave never reduces a paid balance.",
+    "Compensatory Off is allocated by your manager for extra work.",
+    gender === "male"
+      ? `Paternity Leave: ${policy.paternityDays} days.`
+      : `Maternity Leave: ${policy.maternityDays} days.`,
+  ];
+
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+          {rows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between gap-3 border-b pb-2">
+              <dt className="text-sm text-muted-foreground">{row.label}</dt>
+              <dd className="text-sm font-medium tabular-nums">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <Collapsible open={open} onOpenChange={setOpen} className="mt-3">
+          <CollapsibleTrigger className="text-sm font-medium text-primary hover:underline">
+            {open ? "Hide details" : "Show details"}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {details.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      </CardContent>
+    </Card>
+  );
+}
 
 const AVAILABLE_COLOR = "#31439b";
 const USED_COLOR = "#e7e7ef";

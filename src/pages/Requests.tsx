@@ -198,17 +198,15 @@ const Requests = () => {
 
   return (
     <PageContainer>
-      <PageHeader
-        title="Leave requests"
-        description="Balances change only once your manager approves."
-      />
+      <PageHeader title="Leave requests" />
 
-      <FadeIn className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
+      <FadeIn className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
         <Section title="New request">
           <Card>
-            <CardContent className="p-5">
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <div className="space-y-2">
+            <CardContent className="p-4">
+              <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="leave-type">Leave type</Label>
                   <Select
                     value={leaveCode}
@@ -231,8 +229,29 @@ const Requests = () => {
                   </Select>
                 </div>
 
+                <div className="space-y-1.5">
+                  <Label>Duration</Label>
+                  <RadioGroup
+                    value={duration}
+                    onValueChange={(value) => handleDuration(value as "full" | "half")}
+                    className="grid grid-cols-2 gap-3"
+                  >
+                    {(["full", "half"] as const).map((value) => (
+                      <Label
+                        key={value}
+                        htmlFor={`duration-${value}`}
+                        className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 font-normal shadow-[var(--shadow-field)] has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary"
+                      >
+                        <RadioGroupItem id={`duration-${value}`} value={value} />
+                        {value === "full" ? "Full day" : "Half day"}
+                      </Label>
+                    ))}
+                  </RadioGroup>
+                </div>
+                </div>
+
                 {leaveCode === "SL" ? (
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <Label htmlFor="sick-source">Covered by</Label>
                     <Select
                       value={sickSource ?? ""}
@@ -259,7 +278,7 @@ const Requests = () => {
                         })}
                       </SelectContent>
                     </Select>
-                    <ul className="space-y-1 text-xs text-muted-foreground">
+                    <ul className="space-y-0.5 text-xs text-muted-foreground">
                       {sickOptionProblems
                         .filter(({ problem }) => problem !== null)
                         .map(({ code, problem }) => (
@@ -271,34 +290,8 @@ const Requests = () => {
                   </div>
                 ) : null}
 
-                {leaveCode !== "SL" && sourceCode && PAID_BALANCE_CODES.includes(sourceCode) && availableFor(sourceCode) !== null ? (
-                  <p className="text-sm text-muted-foreground">
-                    <span className="font-medium text-foreground">{availableFor(sourceCode)} days</span> available after pending requests.
-                  </p>
-                ) : null}
-
-                <div className="space-y-3">
-                  <Label>Duration</Label>
-                  <RadioGroup
-                    value={duration}
-                    onValueChange={(value) => handleDuration(value as "full" | "half")}
-                    className="grid grid-cols-2 gap-3"
-                  >
-                    {(["full", "half"] as const).map((value) => (
-                      <Label
-                        key={value}
-                        htmlFor={`duration-${value}`}
-                        className="flex cursor-pointer items-center gap-3 rounded-lg border bg-background px-3 py-2 font-normal shadow-[var(--shadow-field)] has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary"
-                      >
-                        <RadioGroupItem id={`duration-${value}`} value={value} />
-                        {value === "full" ? "Full day" : "Half day"}
-                      </Label>
-                    ))}
-                  </RadioGroup>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
                     <Label htmlFor="start-date">Start date</Label>
                     <Input
                       id="start-date"
@@ -307,7 +300,7 @@ const Requests = () => {
                       onChange={(event) => handleStart(event.target.value)}
                     />
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <Label htmlFor="end-date">End date</Label>
                     <Input
                       id="end-date"
@@ -320,7 +313,7 @@ const Requests = () => {
                   </div>
                 </div>
 
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground" aria-live="polite">
                   {days > 0 ? (
                     <span className="font-medium text-foreground">{formatDays(days)}</span>
                   ) : startDate && endDate ? (
@@ -328,9 +321,15 @@ const Requests = () => {
                   ) : (
                     "Weekends are not counted."
                   )}
+                  {leaveCode !== "SL" && sourceCode && PAID_BALANCE_CODES.includes(sourceCode) && availableFor(sourceCode) !== null ? (
+                    <span>
+                      {" · "}
+                      <span className="font-medium text-foreground">{availableFor(sourceCode)} available</span>
+                    </span>
+                  ) : null}
                 </p>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="reason">Reason</Label>
                   <Textarea
                     id="reason"
@@ -349,10 +348,12 @@ const Requests = () => {
                   </div>
                 ) : null}
 
-                <Button type="submit" className="w-full sm:w-auto" disabled={!canSubmit || mutation.isPending}>
-                  {mutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  {mutation.isPending ? "Submitting" : "Submit request"}
-                </Button>
+                <div className="flex justify-end">
+                  <Button type="submit" className="w-full sm:w-auto" disabled={!canSubmit || mutation.isPending}>
+                    {mutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                    {mutation.isPending ? "Submitting" : "Submit request"}
+                  </Button>
+                </div>
               </form>
             </CardContent>
           </Card>
