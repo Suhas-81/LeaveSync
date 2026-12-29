@@ -417,7 +417,7 @@ const Calendar = () => {
       />
 
       <FadeIn>
-        <Section title="Team absences" description="Switch between views; your choice is remembered.">
+        <Section>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="icon" aria-label="Previous period" onClick={() => setAnchor(shiftAnchor(view, anchor, -1))}>
