@@ -200,14 +200,14 @@ const Requests = () => {
     <PageContainer>
       <PageHeader
         title="Leave requests"
-        description="Request time off and follow each decision. Balances change only once your manager approves."
+        description="Balances change only once your manager approves."
       />
 
       <FadeIn className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
-        <Section title="New request" description="Choose the leave type and the dates you need.">
+        <Section title="New request">
           <Card>
-            <CardContent className="p-5 sm:p-6">
-              <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+            <CardContent className="p-5">
+              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                 <div className="space-y-2">
                   <Label htmlFor="leave-type">Leave type</Label>
                   <Select
@@ -288,7 +288,7 @@ const Requests = () => {
                       <Label
                         key={value}
                         htmlFor={`duration-${value}`}
-                        className="flex cursor-pointer items-center gap-3 rounded-lg border bg-background px-4 py-3 font-normal shadow-[var(--shadow-field)] has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary"
+                        className="flex cursor-pointer items-center gap-3 rounded-lg border bg-background px-3 py-2 font-normal shadow-[var(--shadow-field)] has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary"
                       >
                         <RadioGroupItem id={`duration-${value}`} value={value} />
                         {value === "full" ? "Full day" : "Half day"}
@@ -322,9 +322,9 @@ const Requests = () => {
 
                 <p className="text-sm text-muted-foreground">
                   {days > 0 ? (
-                    <>This request covers <span className="font-medium text-foreground">{formatDays(days)}</span> of working time.</>
+                    <span className="font-medium text-foreground">{formatDays(days)}</span>
                   ) : startDate && endDate ? (
-                    duration === "half" ? "A half day must be a single working day." : "The selected dates contain no working days."
+                    duration === "half" ? "A half day must be a single working day." : "No working days in this range."
                   ) : (
                     "Weekends are not counted."
                   )}
@@ -334,9 +334,9 @@ const Requests = () => {
                   <Label htmlFor="reason">Reason</Label>
                   <Textarea
                     id="reason"
-                    rows={3}
+                    rows={2}
                     maxLength={500}
-                    placeholder="Briefly explain the reason for your leave"
+                    placeholder="Reason for leave"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                   />
