@@ -57,14 +57,14 @@ const ProfileMenu = () => {
           <p className="text-xs font-normal text-muted-foreground">{user.role === "manager" ? "Manager" : "Employee"}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
+        <DropdownMenuItem asChild className="gap-2 px-2 py-1.5">
           <Link to="/history">
-            <HistoryIcon className="size-4" />
+            <HistoryIcon className="size-4 shrink-0" />
             History
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void signOut()}>
-          <LogOut className="size-4" />
+        <DropdownMenuItem onSelect={() => void signOut()} className="gap-2 px-2 py-1.5">
+          <LogOut className="size-4 shrink-0" />
           Logout
         </DropdownMenuItem>
       </DropdownMenuContent>

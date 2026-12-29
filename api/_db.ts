@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
+import { neon, Pool } from '@neondatabase/serverless';
 
 export type Sql = ReturnType<typeof neon>;
 
@@ -151,6 +151,30 @@ export async function getPolicy(sql: Sql): Promise<Policy> {
     maternityDays: Number(values.get('maternity_days')),
     compOffExpiryDays: Number(values.get('comp_off_expiry_days')),
   };
+}
+
+export async function withTransaction<T>(work: (tx: Sql) => Promise<T>): Promise<T> {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new DatabaseNotConnectedError();
+  await connect();
+  const pool = new Pool({ connectionString: url });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const tx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.reduce((acc, part, i) => acc + part + (i < values.length ? `$${i + 1}` : ''), '');
+      return client.query(text, values).then((result) => result.rows);
+    }) as unknown as Sql;
+    const result = await work(tx);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
 }
 
 export function hashPassword(password: string): string {

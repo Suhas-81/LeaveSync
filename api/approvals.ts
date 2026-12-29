@@ -2,11 +2,13 @@ import type { Gender, LeaveCode } from '../src/lib/types';
 import { PAID_BALANCE_CODES, shortfallMessage } from '../src/lib/leaveRules';
 import { currentUser } from './auth';
 import { applyCreditsAndExpiry, loadBalances, todayIso } from './balances';
-import { connect, DatabaseNotConnectedError, getPolicy, type Sql } from './_db';
+import { connect, DatabaseNotConnectedError, getPolicy, withTransaction, type Sql } from './_db';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+type Outcome = { status: number; body: Record<string, unknown> };
 
 async function teamSummary(sql: Sql, managerId: string) {
   const policy = await getPolicy(sql);
@@ -52,6 +54,52 @@ async function pendingForManager(sql: Sql, managerId: string) {
   }));
 }
 
+async function decideRequest(
+  tx: Sql,
+  userId: string,
+  requestId: string,
+  decision: 'approve' | 'decline',
+  note: string,
+): Promise<Outcome> {
+  const [row] = await tx`SELECT r.id, r.employee_id, r.leave_code, r.source_code, r.status, r.reason,
+      r.days::float8 AS days, to_char(r.start_date, 'YYYY-MM-DD') AS start_date, e.gender, e.manager_id
+    FROM leave_requests r JOIN employees e ON e.id = r.employee_id
+    WHERE r.id = ${requestId} FOR UPDATE OF r`;
+  if (!row) return { status: 404, body: { error: 'That leave request no longer exists' } };
+  if (row.employee_id === userId) return { status: 403, body: { error: 'You cannot approve or decline your own request' } };
+  if (row.manager_id !== userId) return { status: 403, body: { error: 'Only the assigned manager can decide this request' } };
+  if (row.status !== 'pending') return { status: 409, body: { error: 'This request has already been decided' } };
+
+  const approved = decision === 'approve';
+  const balanceCode = (row.source_code ?? row.leave_code) as LeaveCode;
+  const days = row.days as number;
+  const employee = { id: row.employee_id as string, gender: row.gender as Gender };
+  const today = todayIso();
+
+  if (approved && PAID_BALANCE_CODES.includes(balanceCode)) {
+    await tx`SELECT id FROM employees WHERE id = ${employee.id} FOR UPDATE`;
+    const policy = await getPolicy(tx);
+    await applyCreditsAndExpiry(tx, policy, employee, today);
+    const { balances } = await loadBalances(tx, policy, employee, today);
+    const remaining = balances.find((item) => item.code === balanceCode)?.remaining ?? 0;
+    const problem = shortfallMessage(balanceCode, remaining, days);
+    if (problem) return { status: 409, body: { error: `Cannot approve: ${problem}` } };
+  }
+
+  const status = approved ? 'approved' : 'declined';
+  await tx`UPDATE leave_requests
+    SET status = ${status}, manager_note = ${note || null}, decided_by = ${userId}, decided_at = now()
+    WHERE id = ${row.id} AND status = 'pending'`;
+
+  if (approved && (PAID_BALANCE_CODES.includes(balanceCode) || balanceCode === 'UL')) {
+    await tx`INSERT INTO leave_ledger (employee_id, leave_code, entry_type, days, ref, leave_year, reason, note, request_id, created_by)
+      VALUES (${employee.id}, ${balanceCode}, 'deduction', ${days}, ${row.id}, ${Number(row.start_date.slice(0, 4))},
+        ${row.reason}, ${note || null}, ${row.id}, ${userId})
+      ON CONFLICT (employee_id, leave_code, ref) DO NOTHING`;
+  }
+  return { status: 200, body: { status } };
+}
+
 export async function GET(request: Request) {
   try {
     const user = await currentUser(request);
@@ -79,45 +127,8 @@ export async function POST(request: Request) {
     if (note.length > 500) return json({ error: 'The note must be 500 characters or fewer' }, 400);
     if (body.decision === 'decline' && !note) return json({ error: 'Add a note explaining the decline' }, 400);
 
-    const sql = await connect();
-    const [row] = await sql`SELECT r.id, r.employee_id, r.leave_code, r.source_code, r.status, r.reason,
-        r.days::float8 AS days, to_char(r.start_date, 'YYYY-MM-DD') AS start_date, e.gender, e.manager_id
-      FROM leave_requests r JOIN employees e ON e.id = r.employee_id
-      WHERE r.id = ${body.id}`;
-    if (!row) return json({ error: 'That leave request no longer exists' }, 404);
-    if (row.employee_id === user.id) return json({ error: 'You cannot approve or decline your own request' }, 403);
-    if (row.manager_id !== user.id) return json({ error: 'Only the assigned manager can decide this request' }, 403);
-    if (row.status !== 'pending') return json({ error: 'This request has already been decided' }, 409);
-
-    const approved = body.decision === 'approve';
-    const balanceCode = (row.source_code ?? row.leave_code) as LeaveCode;
-    const days = row.days as number;
-    const employee = { id: row.employee_id as string, gender: row.gender as Gender };
-    const today = todayIso();
-
-    if (approved && PAID_BALANCE_CODES.includes(balanceCode)) {
-      const policy = await getPolicy(sql);
-      await applyCreditsAndExpiry(sql, policy, employee, today);
-      const { balances } = await loadBalances(sql, policy, employee, today);
-      const remaining = balances.find((item) => item.code === balanceCode)?.remaining ?? 0;
-      const problem = shortfallMessage(balanceCode, remaining, days);
-      if (problem) return json({ error: `Cannot approve: ${problem}` }, 409);
-    }
-
-    const status = approved ? 'approved' : 'declined';
-    const [updated] = await sql`UPDATE leave_requests
-      SET status = ${status}, manager_note = ${note || null}, decided_by = ${user.id}, decided_at = now()
-      WHERE id = ${row.id} AND status = 'pending'
-      RETURNING id`;
-    if (!updated) return json({ error: 'This request has already been decided' }, 409);
-
-    if (approved && (PAID_BALANCE_CODES.includes(balanceCode) || balanceCode === 'UL')) {
-      await sql`INSERT INTO leave_ledger (employee_id, leave_code, entry_type, days, ref, leave_year, reason, note, request_id, created_by)
-        VALUES (${employee.id}, ${balanceCode}, 'deduction', ${days}, ${row.id}, ${Number(row.start_date.slice(0, 4))},
-          ${row.reason}, ${note || null}, ${row.id}, ${user.id})
-        ON CONFLICT (employee_id, leave_code, ref) DO NOTHING`;
-    }
-    return json({ status });
+    const outcome = await withTransaction((tx) => decideRequest(tx, user.id, body.id as string, body.decision as 'approve' | 'decline', note));
+    return json(outcome.body, outcome.status);
   } catch (error) {
     if (error instanceof DatabaseNotConnectedError) return json({ error: error.message, code: 'not_connected' }, 503);
     console.error(error);
